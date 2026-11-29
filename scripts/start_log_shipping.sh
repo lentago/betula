@@ -97,10 +97,19 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 fi
 
 # --- Stop existing container (current and legacy name, #89) -----------------
+# A removal that fails must stop the script: starting anyway would put a second
+# Fluent Bit beside the one that is still there.
+container_exists() {
+    docker ps -a --format '{{.Names}}' | grep -q "^$1$"
+}
 for name in "$CONTAINER_NAME" "$LEGACY_CONTAINER_NAME"; do
-    if docker ps -a --format '{{.Names}}' | grep -q "^${name}$"; then
+    if container_exists "$name"; then
         echo "[log-shipping] Stopping existing ${name} container..."
         docker rm -f "$name" >/dev/null 2>&1 || true
+        if container_exists "$name"; then
+            echo "[log-shipping] ERROR: could not remove ${name}; not starting a second Fluent Bit beside it."
+            exit 1
+        fi
     fi
 done
 
