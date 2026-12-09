@@ -274,6 +274,7 @@ betula/
 │   ├── fluent_bit_healthcheck.sh        # Wedged-container restarter (cron)
 │   ├── rotate_logs.sh                   # Daily pipeline-log rotation (cron)
 │   ├── device_inventory_publish.sh      # Hourly redis device inventory → Loki (cron, from the clone)
+│   ├── lan_inventory_status.sh          # Hourly LAN counts → pub.lan/status/lan-inventory.json (cron, from the clone; docs/lan-inventory-status.md)
 │   ├── gitops-sync.sh                   # 5-min poll → fetch → validate → reload
 │   └── bootstrap.sh                     # One-time on-device setup
 ├── cron/
