@@ -42,6 +42,10 @@ NAS_HOST="${NAS_HOST:-192.168.139.6}"
 NAS_EXPORT="${NAS_EXPORT:-/volume1/lentago/web}"
 OUT_NAME="lan-inventory.json"
 
+# One run at a time: a hung NAS must not stack hourly runs on the appliance.
+exec 9>"/home/pi/.firewalla/config/.lan-inventory.lock"
+flock -n 9 || { echo "[lan-inventory] previous run still active — skipping" >&2; exit 0; }
+
 command -v jq >/dev/null 2>&1 || { echo "[lan-inventory] FATAL: jq not found" >&2; exit 1; }
 command -v "${REDIS_CLI%% *}" >/dev/null 2>&1 || { echo "[lan-inventory] FATAL: redis-cli not found" >&2; exit 1; }
 
@@ -68,17 +72,32 @@ done < <($REDIS_CLI --scan --pattern 'network:uuid:*' 2>/dev/null || true)
 
 # ── One row per device: <intf-uuid> <lastActive> <firstFound> ──
 count=0
+failed=0
 while IFS= read -r key; do
   [ -n "$key" ] || continue
   # shellcheck disable=SC2086
-  vals="$($REDIS_CLI hmget "$key" intf lastActiveTimestamp firstFoundTimestamp 2>/dev/null | tr '\n' '\t' || true)"
-  printf '%s\n' "$vals" >> "${ROWS}"
-  count=$((count + 1))
+  if vals="$($REDIS_CLI hmget "$key" intf lastActiveTimestamp firstFoundTimestamp 2>/dev/null | tr '\n' '\t')" \
+     && [ -n "${vals//[$'\t']/}" ]; then
+    printf '%s\n' "$vals" >> "${ROWS}"
+    count=$((count + 1))
+  else
+    failed=$((failed + 1))
+  fi
 done < <($REDIS_CLI --scan --pattern 'host:mac:*' 2>/dev/null || true)
 
 if [ "$count" -eq 0 ]; then
   echo "[lan-inventory] no host:mac:* keys found — not publishing an empty inventory." >&2
   exit 0
+fi
+
+# A degraded redis must not publish a skewed file that looks healthy: refuse
+# when more than 5% of device reads failed. The old file then goes stale.
+if [ "$failed" -gt 0 ]; then
+  echo "[lan-inventory] WARN: ${failed} device read(s) failed (${count} ok)" >&2
+  if [ $((failed * 20)) -gt $((count + failed)) ]; then
+    echo "[lan-inventory] FATAL: too many redis read failures — not publishing" >&2
+    exit 1
+  fi
 fi
 
 NOW="$(date +%s)"
@@ -116,13 +135,14 @@ fi
 
 # ── Deliver: transient NFS mount → temp file → rename → unmount ──
 MNT="$(mktemp -d /tmp/lan-inventory-mnt.XXXXXX)"
-sudo mount -t nfs -o "vers=3,nolock,soft,timeo=50,retrans=2,addr=${NAS_HOST},mountaddr=${NAS_HOST},mountproto=udp" \
+sudo timeout 30 mount -t nfs -o "vers=3,nolock,soft,timeo=50,retrans=2,addr=${NAS_HOST},mountaddr=${NAS_HOST},mountproto=udp" \
   "${NAS_HOST}:${NAS_EXPORT}" "${MNT}" \
   || { echo "[lan-inventory] FATAL: NFS mount of ${NAS_HOST}:${NAS_EXPORT} failed" >&2; exit 1; }
 
 sudo mkdir -p "${MNT}/status"
 TMP_NAME=".${OUT_NAME}.tmp"
-sudo cp "${JSON_OUT}" "${MNT}/status/${TMP_NAME}"
+trap 'sudo rm -f "${MNT}/status/${TMP_NAME}" 2>/dev/null || true; cleanup' EXIT
+sudo timeout 30 cp "${JSON_OUT}" "${MNT}/status/${TMP_NAME}"
 sudo chmod 644 "${MNT}/status/${TMP_NAME}"
-sudo mv -f "${MNT}/status/${TMP_NAME}" "${MNT}/status/${OUT_NAME}"
+sudo timeout 30 mv -f "${MNT}/status/${TMP_NAME}" "${MNT}/status/${OUT_NAME}"
 echo "[lan-inventory] published ${count} device(s) at ${GENERATED_AT} to ${NAS_HOST}:${NAS_EXPORT}/status/${OUT_NAME}"

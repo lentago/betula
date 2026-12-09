@@ -185,7 +185,7 @@ without `bootstrap.sh`). Steps:
 - **Preserve firmware-update resilience** — all persistent files go under `/home/pi/.firewalla/config/`
 - **Keep resource usage low** — Firewalla is an appliance with limited RAM (~50 MB budget for this pipeline)
 - **Maintain the strict bash style** — `set -euo pipefail`, prefixed log messages, early validation
-- **Don't add dependencies** — the Firewalla has limited packages; only `bash`, `docker`, `curl`, `redis-cli`, `ssh`, `git`, `flock` are available
+- **Don't add dependencies** — the Firewalla has limited packages; only `bash`, `docker`, `curl`, `redis-cli`, `ssh`, `git`, `flock`, `jq`, `sudo`, `timeout`, `mount`, `mountpoint` are available
 - **Test deploy.sh changes carefully** — it runs over SSH on a production network appliance
 - **Keep .env out of git** — it's in `.gitignore`; use `env.example` as the template
 - **Grafana Cloud Loki label discipline** — Loki bills and indexes on stream labels; keep them low-cardinality (`job`, `cluster`, `log_source` only). Never promote a high-cardinality Zeek field (IP, domain) to a Loki label — it explodes the stream count. High-cardinality data belongs in the log line, queried with LogQL filters.

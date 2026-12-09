@@ -47,12 +47,22 @@ run mounts `192.168.139.6:/volume1/lentago/web` transiently (`sudo mount -t nfs`
 NFSv3, `nolock,soft`; the box has no `mount.nfs` helper, hence the explicit
 `addr=`/`mountaddr=` options), writes `status/.lan-inventory.json.tmp`, renames it
 to `status/lan-inventory.json`, and unmounts. Nothing stays mounted. A dead NAS
-makes the run fail (soft mount) rather than hang. A failed run leaves the
+makes the run fail rather than hang: the mount, copy and rename each run under
+`timeout 30`, a `flock` lock stops runs stacking, and the script refuses to
+publish if more than 5% of redis device reads fail (the old file then goes
+stale instead of being replaced by a skewed one). A leftover temp file is
+removed on exit. A failed run leaves the
 previous file in place, so consumers see it go stale rather than vanish.
 
-Caveat: the export is LAN-open, so any LAN host could write the same folder;
-tightening NFS exports to specific hosts is already tracked work on the
-homelab side.
+**Integrity dependency:** the export is LAN-open (`192.168.139.0/24`,
+`all_squash`), so any LAN host could overwrite this file and mislead the
+Networks lens. The lens's trust in the file is only as strong as that export;
+tightening NFS exports to specific hosts (homelab known pending work) would
+close it, and the Firewalla's address would need to stay on the allowlist.
+
+**Device dependencies:** beyond `jq` and `redis-cli`, the script uses `sudo`,
+`mount`, `mountpoint`, `timeout` and `flock`, all present on the Firewalla
+(checked 2026-12-09), and the kernel NFS client.
 
 ## Deploy and verify
 
