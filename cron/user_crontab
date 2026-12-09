@@ -38,3 +38,9 @@
 # because user_crontab is the one crontab source that survives Firewalla's
 # update_crontab.sh rebuilds (drosera#151).
 17 * * * * /home/pi/.firewalla/betula/scripts/device_inventory_publish.sh >> /home/pi/.firewalla/config/device_inventory.log 2>&1
+
+# LAN inventory status file (#167): hourly counts-only JSON (devices online per
+# segment, new devices in 24h) delivered to pub.lan/status/lan-inventory.json
+# over a transient credential-less NFS mount. See docs/lan-inventory-status.md.
+# Uses sudo for the mount (the pi user has passwordless sudo on the box).
+22 * * * * /home/pi/.firewalla/betula/scripts/lan_inventory_status.sh >> /home/pi/.firewalla/config/lan_inventory.log 2>&1
