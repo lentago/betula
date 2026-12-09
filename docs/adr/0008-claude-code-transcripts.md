@@ -18,7 +18,7 @@ What already exists:
   (`logs/<runid>.transcript.jsonl`), and drosera's worker Alloy
   (`alloy/runner-transcript.alloy`) streams a scrubbed narration to Grafana
   Cloud Loki as `job="claude_transcript"`.
-- **xubuntu-ws**: a nightly timer mirrors `~/.claude/projects` to
+- **xws** (then named xubuntu-ws): a nightly timer mirrors `~/.claude/projects` to
   `/mnt/lentago/claude-state/<host>` (kalmia#286).
 - **drosera ADR-0006** limits what reasoning may enter Grafana Cloud: assistant
   text and tool names only; never thinking, tool inputs, or user and
