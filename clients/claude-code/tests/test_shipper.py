@@ -287,7 +287,7 @@ class TestHook(Base):
 
     def test_project_thread_rc_env(self):
         # Env captured from a real project-thread Remote Control session on
-        # xubuntu-ws (Claude Code 2.1.330, 2026-11-22): no bridge/remote vars.
+        # xws, then named xubuntu-ws (Claude Code 2.1.330, 2026-11-22): no bridge/remote vars.
         env = {"BETULA_CC_STATE_DIR": self.cfg.state_dir, "BETULA_CC_ARCHIVE_DIR": self.archive,
                "CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_CODE_CHILD_SESSION": "1",
                "CLAUDE_CODE_HOST_SESSION_ID": "local_62f5aa9c-3942-4d71-b434-16989fac06d5"}
