@@ -81,15 +81,6 @@ done
 # --- Create data directory for position tracking -----------------------------
 mkdir -p "${CONFIG_DIR}/fluent-bit-data"
 
-# --- Wipe stale position tracking data ---------------------------------------
-# Zeek logs live on a tmpfs that's recreated on every reboot. If Fluent Bit's
-# position tracker (*.db files) references byte offsets in files that no longer
-# exist, it silently reads nothing. This was the #1 cause of "data stopped
-# flowing" in production — hit it 3 times before adding this fix.
-echo "[log-shipping] Clearing stale position tracking data..."
-rm -f "${CONFIG_DIR}/fluent-bit-data"/*.db
-rm -f "${CONFIG_DIR}/fluent-bit-data"/*.offset
-
 # --- Pull image if needed ----------------------------------------------------
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     echo "[log-shipping] Pulling Fluent Bit image (first run)..."
@@ -112,6 +103,20 @@ for name in "$CONTAINER_NAME" "$LEGACY_CONTAINER_NAME"; do
         fi
     fi
 done
+
+# --- Wipe stale position tracking data ---------------------------------------
+# Zeek logs live on a tmpfs that's recreated on every reboot. If Fluent Bit's
+# position tracker (*.db files) references byte offsets in files that no longer
+# exist, it silently reads nothing. This was the #1 cause of "data stopped
+# flowing" in production — hit it 3 times before adding this fix.
+# The tail DBs run in SQLite WAL mode. Wipe only after the old container is
+# gone, and take the -wal and -shm files too: a WAL left beside a fresh DB is
+# replayed into it on open, which would bring the stale positions back (#171).
+echo "[log-shipping] Clearing stale position tracking data..."
+rm -f "${CONFIG_DIR}/fluent-bit-data"/*.db \
+    "${CONFIG_DIR}/fluent-bit-data"/*.db-wal \
+    "${CONFIG_DIR}/fluent-bit-data"/*.db-shm \
+    "${CONFIG_DIR}/fluent-bit-data"/*.offset
 
 # --- Start Fluent Bit --------------------------------------------------------
 echo "[log-shipping] Starting Fluent Bit → Grafana Cloud Loki pipeline..."
