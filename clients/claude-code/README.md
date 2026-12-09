@@ -82,7 +82,7 @@ about where the session runs, not what it reads.
 | Surface | Covered? | How | Confidence |
 |---|---|---|---|
 | Local CLI, desktop app, IDE | yes | managed-settings drop-in | verified: docs say managed settings apply; hook tested end-to-end in a container |
-| Remote Control on a LAN host | yes | same drop-in; the session runs locally | verified on xubuntu-ws 2026-11-22 (Claude Code 2.1.330) |
+| Remote Control on a LAN host | yes | same drop-in; the session runs locally | verified on xws (then named xubuntu-ws) 2026-11-22 (Claude Code 2.1.330) |
 | `claude -p` / Agent SDK on a host | yes | managed settings load regardless of `settingSources` | verified in docs |
 | Bullpen workers (claytonia) | already covered | drosera's Alloy shipper + NAS `logs/` | verified in repos; `install.sh` refuses `claude-runner*` hosts |
 | Cloud sessions with one repo | not yet | needs a repo-committed hook, an allowlisted Loki host, and a token in the environment | verified in docs; this container got `403` from the proxy for `*.grafana.net` |
