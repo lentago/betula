@@ -7,16 +7,19 @@
 # wedged state.
 #
 # Also runs a delivery-based liveness check (#86): if Zeek is producing logs
-# but Fluent Bit has touched nothing under fluent-bit-data/ (incl. *.db-wal)
-# for DELIVERY_STALL_MIN minutes, the container is wedged silently (no errors
-# logged, so the log-based checks below can't see it) and is restarted. A
-# container started less than DELIVERY_STALL_MIN minutes ago is never restarted.
+# but Fluent Bit has touched none of the Zeek tail DBs under fluent-bit-data/
+# (incl. *.db-wal) for DELIVERY_STALL_MIN minutes, the Zeek inputs are wedged
+# silently (no errors logged, so the log-based checks below can't see it). The
+# container is then recreated through the start script, which clears the tail
+# DBs; a plain restart would keep the stale positions (#171). A container
+# started less than DELIVERY_STALL_MIN minutes ago is never touched by this check.
 #
 # Catches all known failure modes:
 #   - DNS resolution failures wedging the connection pool
 #   - Upstream outage recovery (errors resolved but flushes stuck)
 #   - Stale connections after network changes
 #   - Boot race: tail inputs wedged because Zeek logs weren't ready (#86)
+#   - Zeek tail inputs stuck after a restart while ACL keeps flowing (#171)
 #
 # Install location: /home/pi/.firewalla/config/fluent_bit_healthcheck.sh
 # =============================================================================
@@ -78,8 +81,18 @@ fi
 # --- Delivery-based liveness (#86) -------------------------------------------
 # Must run before the "silence is healthy" exit below: a wedged Fluent Bit logs
 # nothing at all. Zeek producing + no Fluent Bit state writes = not delivering.
-recent_file() {  # recent_file <dir> <minutes> — true if any file was modified within
-    [ -n "$(find "$1" -maxdepth 1 -type f -mmin "-$2" -print -quit 2>/dev/null)" ]
+# Only the Zeek tail DBs count as delivery. The ACL input keeps acl.db in the
+# same directory and goes on writing it while every Zeek input is stuck, which
+# hid a three-day Zeek outage from this check (#171).
+zeek_state_recent() {  # zeek_state_recent <minutes>
+    [ -n "$(find "$DATA_DIR" -maxdepth 1 -type f -name '*.db*' ! -name 'acl.db*' -mmin "-$1" -print -quit 2>/dev/null)" ]
+}
+# Freshness counts only the logs Fluent Bit tails (fluent-bit.conf), so a Zeek
+# file nothing reads, such as stats.log, can't make a quiet network look stuck.
+zeek_tailed_fresh() {  # zeek_tailed_fresh <minutes>
+    [ -n "$(find "$ZEEK_DIR" -maxdepth 1 -type f \( -name dns.log -o -name conn.log \
+        -o -name ssl.log -o -name http.log -o -name files.log -o -name notice.log \
+        -o -name weird.log \) -mmin "-$1" -print -quit 2>/dev/null)" ]
 }
 
 STARTED_AT=$(sudo docker inspect -f '{{.State.StartedAt}}' "$CONTAINER_NAME" 2>/dev/null || true)
@@ -87,12 +100,17 @@ STARTED_EPOCH=$(date -d "$STARTED_AT" +%s 2>/dev/null || true)
 # Unparseable start time → skip the check rather than risk a restart loop.
 if [[ "$STARTED_EPOCH" =~ ^[0-9]+$ ]] \
     && (( $(date +%s) - STARTED_EPOCH >= DELIVERY_STALL_MIN * 60 )) \
-    && recent_file "$ZEEK_DIR" "$ZEEK_FRESH_MIN" \
-    && ! recent_file "$DATA_DIR" "$DELIVERY_STALL_MIN"; then
-    log "WARNING: Zeek logs are fresh but nothing in ${DATA_DIR} changed in ${DELIVERY_STALL_MIN} min — restarting"
-    # shellcheck disable=SC2024  # redirect runs as pi, which owns LOGFILE (#48)
-    sudo docker restart "$CONTAINER_NAME" >> "$LOGFILE" 2>&1
-    log "Container restarted (reason: delivery stalled)"
+    && zeek_tailed_fresh "$ZEEK_FRESH_MIN" \
+    && ! zeek_state_recent "$DELIVERY_STALL_MIN"; then
+    log "WARNING: Zeek logs are fresh but no Zeek tail DB in ${DATA_DIR} changed in ${DELIVERY_STALL_MIN} min — recreating via post_main.d script"
+    # The start script clears the tail DBs before it starts the container; a
+    # docker restart would resume from the same stale positions (#171). Zeek is
+    # fresh here, so the script's Zeek wait returns at once (cf. #164).
+    if ! sudo "$START_SCRIPT" 2>&1 | tee -a "$LOGFILE" >/dev/null; then
+        log "ERROR: start script failed while recreating for a delivery stall"
+        exit 1
+    fi
+    log "Container recreated (reason: delivery stalled)"
     exit 0
 fi
 
