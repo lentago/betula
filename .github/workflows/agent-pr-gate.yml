@@ -31,4 +31,4 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: lentago/shared-workflows/.github/workflows/agent-pr-gate.yml@v1.6.0
+    uses: lentago/shared-workflows/.github/workflows/agent-pr-gate.yml@v1.6.1
