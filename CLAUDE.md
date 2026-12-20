@@ -35,6 +35,7 @@ A log-shipping pipeline that captures DNS queries, connection flows, and ACL blo
 ```
 Firewalla Zeek logs (dns/conn/ssl) + acl-audit ──► Fluent Bit (Docker) ──► Grafana Cloud Loki (direct HTTPS push, no LAN relay)
 Firewalla redis device inventory ──► device_inventory_publish.sh (hourly cron) ──► Grafana Cloud Loki (direct HTTPS push, no LAN relay)
+Firewalla port counters (sysfs) ──► interface_stats_publish.sh (cron, every minute) ──► Grafana Cloud Loki as log_source="firewalla_interfaces"
 gitops-sync.sh tick (noop / applied / rolled_back) ──► Grafana Cloud Loki as log_source="betula_live" (cluster="lentago", direct HTTPS push)
 ```
 
@@ -44,6 +45,12 @@ It relayed through drosera's central Alloy `:3100` receiver until drosera#243.
 Its stream contract (`log_source="device_inventory"`, `dev="<name>|<ip>"`,
 `cluster`, JSON line) is an interface drosera's dashboards depend on — see the
 script header.
+
+The port-counter collector (#174) pushes the same way: one stream
+(`log_source="firewalla_interfaces"`, `cluster`), one JSON line per hardware
+port per minute, raw counters only. drosera's network map computes the rates
+at query time and reads `iface`, `rx_bytes`, `tx_bytes`, `speed_mbps` and
+`carrier` — see the script header before changing them.
 
 The Loki output is the pipeline's sole output. Any Loki-compatible consumer (Grafana Cloud, a self-hosted Loki, Promtail, Vector) works by swapping the endpoint/creds.
 
@@ -74,7 +81,8 @@ betula/
 │   ├── start_log_shipping.sh       # Docker bootstrap; lives in post_main.d/ on device
 │   ├── fluent_bit_healthcheck.sh   # Cron-driven wedged-container restarter
 │   ├── rotate_logs.sh              # Daily pipeline-log rotation
-│   └── device_inventory_publish.sh # Hourly redis device inventory → Loki (runs from the clone)
+│   ├── device_inventory_publish.sh # Hourly redis device inventory → Loki (runs from the clone)
+│   └── interface_stats_publish.sh  # Per-minute port counters, link state, speed → Loki (runs from the clone)
 ├── clients/
 │   ├── README.md                   # Index of collector clients
 │   ├── aws/                        # solidago → Axiom emitters (ALB, CloudWatch Logs)
@@ -82,7 +90,7 @@ betula/
 │   └── claude-code/                # Claude Code transcripts → NAS archive + Loki narration; managed-settings hook (ADR-0008)
 ├── terraform/                      # Axiom datasets + retention, and the consumer API tokens (plan on PR, apply on merge; #118, #119)
 ├── cron/
-│   └── user_crontab                # Log cleanup, healthcheck, log rotation, gitops poll, device inventory
+│   └── user_crontab                # Log cleanup, healthcheck, log rotation, gitops poll, device inventory, port counters
 └── docs/
     ├── architecture.svg            # Pipeline diagram (Loki-only pipeline)
     └── zeek-field-reference.md     # Zeek JSON field reference
@@ -97,6 +105,7 @@ betula/
 | `scripts/start_log_shipping.sh` | Starts Fluent Bit container; auto-runs after firmware updates | Firewalla (`post_main.d/`) |
 | `scripts/fluent_bit_healthcheck.sh` | Restart wedged container based on log error rate | Firewalla (cron, every 5 min) |
 | `scripts/device_inventory_publish.sh` | Push redis device inventory as `log_source="device_inventory"` | Firewalla (cron, hourly, from the clone) |
+| `scripts/interface_stats_publish.sh` | Push port counters, link state and speed as `log_source="firewalla_interfaces"` | Firewalla (cron, every minute, from the clone) |
 | `fluent-bit/fluent-bit.conf` | Defines log inputs + Grafana Cloud Loki output | Inside Fluent Bit container |
 | `deploy.sh` | Break-glass workstation push (when GitOps is unusable) | Developer machine |
 

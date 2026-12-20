@@ -196,6 +196,21 @@ The `[OUTPUT] loki` block attaches a fixed set of stream labels to every log lin
 
 **Endpoint:** `${GRAFANA_CLOUD_LOGS_HOST}:443` (e.g. `logs-prod-042.grafana.net`). All three `GRAFANA_CLOUD_LOGS_*` variables must be present in `log_shipping.env` for the output to authenticate. See `env.example` for the format.
 
+**Streams pushed by cron collectors, outside Fluent Bit.** These use the same endpoint and credentials but set their own labels, and none carries `job`: `job="firewalla"` marks what Fluent Bit ships, so a check for "Firewalla logs stopped" is not kept quiet by a cron push.
+
+| `log_source` | Other labels | Line | Collector |
+|--------------|--------------|------|-----------|
+| `device_inventory` | `cluster`, `dev="<name>\|<ip>"` | JSON: `name`, `ip`, `mac`, `family`, `source` | `scripts/device_inventory_publish.sh`, hourly |
+| `firewalla_interfaces` | `cluster` | JSON, one line per hardware port: `iface`, `rx_bytes`, `tx_bytes`, `rx_packets`, `tx_packets`, `rx_errors`, `tx_errors`, `rx_dropped`, `tx_dropped`, `speed_mbps`, `carrier`, `operstate` | `scripts/interface_stats_publish.sh`, every minute ([#174](https://github.com/lentago/betula/issues/174)) |
+
+The port-counter stream carries raw kernel counters. A consumer computes a rate at query time, which also absorbs the reset to zero at a reboot:
+
+```logql
+sum by (iface) (rate_counter({log_source="firewalla_interfaces"} | json iface="iface", rx_bytes="rx_bytes" | unwrap rx_bytes [3m])) * 8
+```
+
+`rx_*` is what the Firewalla received on that port and `tx_*` what it sent. Only interfaces with hardware behind them are reported by default; bridges, VLANs, tunnels and docker interfaces are left out.
+
 **Adapting for a different Loki destination:**
 - Self-hosted Loki / Promtail / Vector: change `Host` and `Port`, remove `TLS on`/`TLS.Verify on`, remove `HTTP_User`/`HTTP_Passwd`.
 - Adding or renaming a `log_source` value: update the drosera Grafana queries to match — schema is enforced nowhere.
@@ -274,6 +289,7 @@ betula/
 │   ├── fluent_bit_healthcheck.sh        # Wedged-container restarter (cron)
 │   ├── rotate_logs.sh                   # Daily pipeline-log rotation (cron)
 │   ├── device_inventory_publish.sh      # Hourly redis device inventory → Loki (cron, from the clone)
+│   ├── interface_stats_publish.sh       # Per-minute port counters, link state, speed → Loki (cron, from the clone)
 │   ├── lan_inventory_status.sh          # Hourly LAN counts → pub.lan/status/lan-inventory.json (cron, from the clone; docs/lan-inventory-status.md)
 │   ├── gitops-sync.sh                   # 5-min poll → fetch → validate → reload
 │   └── bootstrap.sh                     # One-time on-device setup
