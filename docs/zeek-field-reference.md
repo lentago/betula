@@ -4,6 +4,15 @@ This reference covers the JSON fields emitted by Zeek on Firewalla firmware for
 `dns.log` and `conn.log`. All fields are present in the raw `log` string that
 Fluent Bit ships to Axiom — parse it with `parse_json(log)` in APL queries.
 
+> **Engine change (2026-12-22):** Firewalla release 1.985 replaced Zeek on the
+> Gold SE with Firewalla's own engine, `zssids`. It writes the same file names in
+> `/bspool/manager/` for conn, dns, http, notice and ssl, but no `files.log` or
+> `weird.log`. The `zeek_files` and `zeek_weird` streams therefore end on that
+> date (lentago/drosera#376). Fluent Bit still tails both paths, so they resume
+> if a later release writes the logs again. `http.log` volume fell by about half
+> at the switch and the cause is not confirmed (#178). The field tables below
+> were written against Zeek and have not been re-checked against `zssids`.
+
 ## Field name gotchas
 
 ### Bracket notation is required in APL
@@ -416,6 +425,8 @@ session begins.
 
 ## files.log fields
 
+> Not written since 2026-12-22; see the engine change note at the top.
+
 Each row in `files.log` represents a file observed in transit across any
 protocol that Zeek's file analysis framework supports (HTTP, SMTP, FTP, SSL
 certificate DER data, etc.). Rows are keyed by `fuid` (file unique ID) rather
@@ -524,6 +535,8 @@ very few of these or none at all.
 ---
 
 ## weird.log fields
+
+> Not written since 2026-12-22; see the engine change note at the top.
 
 Each row in `weird.log` records a protocol anomaly or unexpected packet
 pattern that Zeek's state machine could not classify normally. These are
